@@ -1,0 +1,9 @@
+# MIUI 14 Camera (V14.0.6.0.TKSINXM) properties (system_ext side)
+ro.com.google.lens.oem_camera_package=com.android.camera
+ro.miui.build.region=in
+ro.miui.notch=1
+ro.product.mod_device=camellia_in_global
+
+# Bypass libsdk_sr.so (SMF_x8_0_s4_cam_ov48b.model) to avoid uncaught 8BclError
+# crash (BCL_OCL_INVALID_BINARY 253) on r32p1-01eac0 Mali DDK during 10x zoom.
+vendor.camera.sensesr.bypass=1

@@ -1,0 +1,146 @@
+#!/system/bin/sh
+# MIUI 14 Camera for camellia / camellian — Magisk / KernelSU / APatch installer
+SKIPUNZIP=0
+
+ui_print "***********************************************"
+ui_print "  MIUI 14 Camera for camellia / camellian      "
+ui_print "  v1.0 (auto vtable + RefBase patch)           "
+ui_print "  by @sksalapur                                "
+ui_print "***********************************************"
+
+if [ "$ARCH" != "arm64" ]; then
+  abort "! Unsupported architecture: $ARCH (arm64 required)"
+fi
+
+# Detect device codename across standard properties
+DEV="$(getprop ro.product.device)"
+[ -z "$DEV" ] && DEV="$(getprop ro.build.product)"
+[ -z "$DEV" ] && DEV="$(getprop ro.product.vendor.device)"
+case "$DEV" in
+  camellia|camellian|camelliain|camelliagl|camelliacn|camelliap|camellianp)
+    ui_print "- Device detected: $DEV"
+    ;;
+  *)
+    abort "! Unsupported device: '${DEV:-unknown}' (only camellia family supported)"
+    ;;
+esac
+
+SDK="$(getprop ro.build.version.sdk)"
+REL="$(getprop ro.build.version.release)"
+ui_print "- Android version: ${REL:-?} (SDK ${SDK:-?})"
+if [ -n "$SDK" ] && [ "$SDK" -lt 36 ] 2>/dev/null; then
+  ui_print "! NOTE: Verified live on Android 17 (LineageOS 24.0, M2103K19I)."
+  ui_print "! Android 13-16 are experimental — auto-patching libgui.so now."
+fi
+
+# Sanity check: the actual 48MP sensor/ISP HAL lives in /vendor
+if [ ! -e /vendor/bin/hw/camerahalserver ] && [ ! -e /vendor/lib64/hw/camera.mt6833.so ]; then
+  ui_print "! WARNING: MT6833 camera HAL not found on /vendor!"
+  ui_print "! This module only provides the MIUI Camera app + JNI layer,"
+  ui_print "! NOT the kernel/vendor 48MP sensor driver."
+fi
+
+if [ ! -e /vendor/lib64/vendor.mediatek.hardware.camera.isphal@1.0.so ] && \
+   [ ! -e /vendor/lib64/vendor.mediatek.hardware.camera.isphal-V1-ndk.so ]; then
+  ui_print "! WARNING: vendor.mediatek.hardware.camera.isphal not found on /vendor."
+  ui_print "! 48MP / MIUI ISP features require a MIUI 14-compatible /vendor HAL."
+fi
+
+# Warn if MiuiCamera is already baked into the ROM (ignore our own active module)
+if [ ! -f /data/adb/modules/camellia_miuicamera/system/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] && \
+   { [ -d /system_ext/priv-app/MiuiCamera ] || [ -d /product/priv-app/MiuiCamera ]; }; then
+  ui_print "! WARNING: MiuiCamera already exists in ROM partitions."
+  ui_print "! VoltageOS / Infinity X already include this natively."
+fi
+
+# Auto-patch the 3 Xiaomi JNI libraries for this ROM's exact /system/lib64/libgui.so
+PATCHER="$MODPATH/bin/patch_vtable"
+LIBGUI="/system/lib64/libgui.so"
+LIB64_DIR="$MODPATH/system/system_ext/lib64"
+
+if [ ! -f "$LIBGUI" ]; then
+  abort "! $LIBGUI not found — cannot adapt Surface::connect vtable!"
+fi
+
+chmod 0755 "$PATCHER"
+ui_print "- Inspecting $LIBGUI & patching Xiaomi JNI vtable slots..."
+PATCH_LOG="${TMPDIR:-/dev/tmp}/patch_vtable.log"
+"$PATCHER" "$LIBGUI" "$LIB64_DIR" >"$PATCH_LOG" 2>&1
+RC=$?
+if [ -f "$PATCH_LOG" ]; then
+  while IFS= read -r line; do
+    ui_print "  $line"
+  done < "$PATCH_LOG"
+  rm -f "$PATCH_LOG"
+fi
+if [ "$RC" -ne 0 ]; then
+  abort "! Failed to patch Xiaomi JNI vtable slots against $LIBGUI (rc=$RC)."
+fi
+
+# On userdebug ROMs (e.g. LineageOS 24.0) where /vendor/lib64/libutils.so
+# enables CallStack unwinding inside RefBase::~RefBase(), libmialgoengine.so
+# triggers 4.5-7.5s mode-switch stalls. Patch a copy of the target ROM's own
+# /vendor/lib64/libutils.so ONLY when CallStack::logStackInternal is present
+# and the exact pattern matches.
+RB_PATCHER="$MODPATH/bin/patch_refbase"
+LIBUTILS="/vendor/lib64/libutils.so"
+LIBUTILS_OUT_DIR="$MODPATH/system/vendor/lib64"
+if [ -f "$LIBUTILS" ] && [ -f "$RB_PATCHER" ]; then
+  chmod 0755 "$RB_PATCHER"
+  mkdir -p "$LIBUTILS_OUT_DIR"
+  RB_LOG="${TMPDIR:-/dev/tmp}/patch_refbase.log"
+  "$RB_PATCHER" "$LIBUTILS" "$LIBUTILS_OUT_DIR/libutils.so" >"$RB_LOG" 2>&1
+  RB_RC=$?
+  if [ -f "$RB_LOG" ]; then
+    while IFS= read -r line; do
+      ui_print "  $line"
+    done < "$RB_LOG"
+    rm -f "$RB_LOG"
+  fi
+  if [ "$RB_RC" -ne 0 ]; then
+    rm -rf "$MODPATH/system/vendor"
+    if [ "$RB_RC" -ne 10 ]; then
+      ui_print "! NOTE: Skipping vendor libutils RefBase patch (rc=$RB_RC); leaving system untouched."
+    fi
+  else
+    ui_print "- Applied surgical vendor libutils RefBase CallStack bypass."
+  fi
+fi
+
+# Clean up temporary installer binaries
+rm -rf "$MODPATH/bin" "$MODPATH/src"
+
+# Copy matching device_features XML if ROM uses a variant codename (e.g. camelliain)
+DF_DIR="$MODPATH/system/product/etc/device_features"
+if [ ! -f "$DF_DIR/${DEV}.xml" ]; then
+  case "$DEV" in
+    camellian*)
+      cp -f "$DF_DIR/camellian.xml" "$DF_DIR/${DEV}.xml"
+      ui_print "- Added device_features/${DEV}.xml (from camellian.xml)"
+      ;;
+    camellia*)
+      cp -f "$DF_DIR/camellia.xml" "$DF_DIR/${DEV}.xml"
+      ui_print "- Added device_features/${DEV}.xml (from camellia.xml)"
+      ;;
+  esac
+fi
+
+# Check required host system lib
+if [ ! -f /system/lib64/libxml2.so ] && [ ! -f /system_ext/lib64/libxml2.so ]; then
+  ui_print "! WARNING: libxml2.so not found in /system or /system_ext."
+  ui_print "! libcamera_mianode_jni.xiaomi.so requires libxml2.so."
+fi
+
+# Permissions & SELinux file contexts
+set_perm_recursive "$MODPATH" 0 0 0755 0644
+set_perm_recursive "$MODPATH/system/system_ext" 0 0 0755 0644 u:object_r:system_file:s0
+set_perm_recursive "$MODPATH/system/system_ext/lib64" 0 0 0755 0644 u:object_r:system_lib_file:s0
+[ -f "$MODPATH/system/vendor/lib64/libutils.so" ] && set_perm "$MODPATH/system/vendor/lib64/libutils.so" 0 0 0644 u:object_r:same_process_hal_file:s0
+set_perm_recursive "$MODPATH/system/product" 0 0 0755 0644 u:object_r:system_file:s0
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+set_perm "$MODPATH/service.sh" 0 0 0755
+set_perm "$MODPATH/uninstall.sh" 0 0 0755
+
+ui_print "- Done! Reboot to activate MIUI 14 Camera."
+ui_print "- NOTE: On ROMs with non-testkey platform signing, check"
+ui_print "  logcat for AVC denials if opening 48MP/Portrait fails."

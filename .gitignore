@@ -1,0 +1,17 @@
+# Proprietary Xiaomi APK & native libraries (distributed only via Release zip)
+system/system_ext/priv-app/MiuiCamera/MiuiCamera.apk
+system/system_ext/lib64/*.so
+*.apk
+*.so
+
+# Compiled helper binaries (rebuilt from src/)
+bin/
+
+# Packaged release archives & checksums
+*.zip
+SHA256SUMS.txt
+
+# Temp / editor artifacts
+*.log
+*.tmp
+.DS_Store
