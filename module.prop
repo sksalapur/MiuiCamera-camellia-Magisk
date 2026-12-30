@@ -1,6 +1,6 @@
 id=camellia_miuicamera
 name=MIUI 14 Camera for Camellia (Magisk / KernelSU / APatch)
-version=v1.1
-versionCode=8
+version=v2.0
+versionCode=9
 author=sksalapur
-description=Stock MIUI 14 Camera (V14.0.6.0.TKSINXM — 48MP, Portrait, Macro, 10x zoom fix, 120fps HSR slow-mo) for Xiaomi camellia/camellian with multi-prop device detection, auto libgui Surface::connect vtable patcher, conditional vendor libutils RefBase stall fix, cameraserver 48MP SELinux fix, platform_app rules, and conditional libsdk_sr.so vendor_file fallback. Verified live on M2103K19I across LineageOS 24.0 (A17), LineageOS 21.0 (A14), and ArrowOS 13.1 (A13) with Magisk 31.1; A15-16, port ROMs, and KSU/APatch remain experimental.
+description=Unified MIUI 14 Camera (V14.0.6.0.TKSINXM — 48MP, Portrait, Macro, 10x zoom fix, 120fps HSR slow-mo) for Redmi Note 10 5G / Note 10T 5G / POCO M3 Pro 5G (camellia family). Auto libgui vtable + conditional RefBase patch, cameraserver 48MP fix, platform_app rules, conditional libsdk_sr/sensesr fallbacks, Build.DEVICE fix, and 4.19 SUSFS remount. Tested on M2103K19I across LineageOS 24.0 (cristidclxvi), LineageOS 21.0 (nisel11), ArrowOS 13.1 (Orbit83), and ColorOSPro-ID ext1 (Orbit83 — replaces bundled Leica camera). Other ROMs/ports are untested.

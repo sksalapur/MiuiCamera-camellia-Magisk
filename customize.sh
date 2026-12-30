@@ -4,7 +4,7 @@ SKIPUNZIP=0
 
 ui_print "***********************************************"
 ui_print "  MIUI 14 Camera for camellia / camellian      "
-ui_print "  v1.1 (auto vtable + RefBase + SELinux)       "
+ui_print "  v2.0 (unified ROM + port compatibility)      "
 ui_print "  by @sksalapur                                "
 ui_print "***********************************************"
 
@@ -15,15 +15,25 @@ fi
 # KernelSU / APatch metamodule check (warn only — never abort or auto-bundle,
 # since users choose their own metamodule and Magisk/older forks mount natively).
 if { [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; } && [ ! -e /data/adb/metamodule ]; then
-  ui_print "***********************************************"
-  ui_print "! WARNING: No mount metamodule detected!"
-  ui_print "! /data/adb/metamodule does not exist."
-  ui_print "! On modern KernelSU / BakaSU / APatch, this"
-  ui_print "! module WILL NOT mount /system_ext or /product"
-  ui_print "! without a metamodule (e.g. Hybrid Mount or"
-  ui_print "! meta-overlayfs). Install one first, reboot,"
-  ui_print "! then re-flash this module."
-  ui_print "***********************************************"
+  ui_print " "
+  ui_print "==============================================="
+  ui_print "  [!] WARNING: MOUNT METAMODULE NOT FOUND [!]"
+  ui_print "==============================================="
+  ui_print "  No /data/adb/metamodule detected on this"
+  ui_print "  KernelSU / BakaSU / APatch setup."
+  ui_print " "
+  ui_print "  This module REQUIRES a mount metamodule:"
+  ui_print "    - Hybrid Mount   (recommended on KSU/BakaSU)"
+  ui_print "    - meta-overlayfs (or equivalent)"
+  ui_print " "
+  ui_print "  Without it, /system_ext and /product WILL"
+  ui_print "  NOT mount, and MIUI Camera will NOT appear"
+  ui_print "  or replace the existing camera app."
+  ui_print " "
+  ui_print "  ACTION: Install Hybrid Mount / meta-overlayfs,"
+  ui_print "  reboot once, then re-flash this module."
+  ui_print "==============================================="
+  ui_print " "
 fi
 
 # Detect device codename across vendor/odm/bootimage/system props so port ROMs
@@ -78,8 +88,8 @@ SDK="$(getprop ro.build.version.sdk)"
 REL="$(getprop ro.build.version.release)"
 ui_print "- Android version: ${REL:-?} (SDK ${SDK:-?})"
 if [ -n "$SDK" ] && [ "$SDK" -lt 36 ] 2>/dev/null; then
-  ui_print "! NOTE: Verified live on A17 (LOS 24.0), A14 (LOS 21.0), and A13 (ArrowOS 13.1)."
-  ui_print "! Android 15-16 and other ROMs are experimental — auto-patching libgui.so now."
+  ui_print "! NOTE: Verified on LOS 24.0 (A17), LOS 21.0 (A14), ArrowOS 13.1 (A13),"
+  ui_print "! and ColorOSPro-ID ext1 (A17, Orbit83). Other ROMs/ports are untested."
 fi
 
 # Sanity check: the actual 48MP sensor/ISP HAL lives in /vendor
@@ -95,14 +105,69 @@ if [ ! -e /vendor/lib64/vendor.mediatek.hardware.camera.isphal@1.0.so ] && \
   ui_print "! 48MP / MIUI ISP features require a MIUI 14-compatible /vendor HAL."
 fi
 
-# Replace any pre-existing MiuiCamera cleanly (e.g. port ROMs like ColorOS 17
-# that bundle a mismatched Leica MiuiCamera APK missing mianode/ispinterface).
-if [ ! -f /data/adb/modules/camellia_miuicamera/system/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] && \
-   [ ! -f /data/adb/modules/camellia_miuicamera/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] && \
-   { [ -d /system_ext/priv-app/MiuiCamera ] || [ -d /product/priv-app/MiuiCamera ]; }; then
-  ui_print "! NOTE: Existing MiuiCamera detected in ROM partitions."
-  ui_print "! Replacing /system_ext/priv-app/MiuiCamera (VoltageOS / Infinity X already ship stock)."
-  [ -d /system_ext/priv-app/MiuiCamera ] && REPLACE="/system/system_ext/priv-app/MiuiCamera"
+# Replace any pre-existing MiuiCamera cleanly (e.g. port ROMs like ColorOSPro-ID ext1
+# that bundle a mismatched Leica MiuiCamera APK missing mianode/ispinterface, or
+# any ROM/port that already ships a MiuiCamera package).
+EXISTING_CAM=""
+for camdir in \
+  /system_ext/priv-app/MiuiCamera \
+  /product/priv-app/MiuiCamera \
+  /system/priv-app/MiuiCamera; do
+  if [ -d "$camdir" ]; then
+    EXISTING_CAM="${EXISTING_CAM}  ${camdir}"
+  fi
+done
+# Also detect a pre-existing com.android.camera APK path if pm is available
+if [ -z "$EXISTING_CAM" ] && command -v pm >/dev/null 2>&1; then
+  PMPATH="$(pm path com.android.camera 2>/dev/null | head -n 1 | cut -d: -f2)"
+  case "$PMPATH" in
+    /system/*|/system_ext/*|/product/*)
+      EXISTING_CAM="  ${PMPATH%/*}"
+      ;;
+  esac
+fi
+
+ALREADY_INSTALLED=0
+if [ -f /data/adb/modules/camellia_miuicamera/system/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] || \
+   [ -f /data/adb/modules/camellia_miuicamera/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ]; then
+  ALREADY_INSTALLED=1
+fi
+
+if [ "$ALREADY_INSTALLED" = "0" ] && [ -n "$EXISTING_CAM" ]; then
+  ui_print " "
+  ui_print "==============================================="
+  ui_print "  [!] NOTICE: EXISTING MiuiCamera DETECTED [!]"
+  ui_print "==============================================="
+  ui_print "  Found existing MiuiCamera package at:"
+  for camdir in $EXISTING_CAM; do
+    ui_print "    - $camdir"
+  done
+  ui_print " "
+  ui_print "  Installing this module WILL REPLACE that"
+  ui_print "  existing APK (e.g. Leica Camera on"
+  ui_print "  ColorOSPro-ID ext1 or another port ROM)"
+  ui_print "  with stock camellia MIUI 14 Camera"
+  ui_print "  (4.5.003000.2) after reboot."
+  ui_print " "
+  ui_print "  Note: VoltageOS 6.4+ & Infinity X 4.3+ by"
+  ui_print "  @sksalapur already ship stock MiuiCamera."
+  ui_print "==============================================="
+  ui_print " "
+  REPLACE=""
+  if [ -d /system_ext/priv-app/MiuiCamera ]; then
+    REPLACE="/system/system_ext/priv-app/MiuiCamera"
+  fi
+  if [ -d /product/priv-app/MiuiCamera ]; then
+    REPLACE="${REPLACE:+${REPLACE}
+}/system/product/priv-app/MiuiCamera"
+  fi
+  if [ -d /system/priv-app/MiuiCamera ]; then
+    REPLACE="${REPLACE:+${REPLACE}
+}/system/priv-app/MiuiCamera"
+  fi
+  rm -f /data/system/package_cache/*/*MiuiCamera* 2>/dev/null || true
+elif [ "$ALREADY_INSTALLED" = "1" ] && [ -n "$EXISTING_CAM" ]; then
+  ui_print "- Updating existing camellia_miuicamera installation."
   rm -f /data/system/package_cache/*/*MiuiCamera* 2>/dev/null || true
 fi
 
