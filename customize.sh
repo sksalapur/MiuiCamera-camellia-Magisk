@@ -4,7 +4,7 @@ SKIPUNZIP=0
 
 ui_print "***********************************************"
 ui_print "  MIUI 14 Camera for camellia / camellian      "
-ui_print "  v1.0.1-port (auto vtable + RefBase patch)    "
+ui_print "  v1.1 (auto vtable + RefBase + SELinux)       "
 ui_print "  by @sksalapur                                "
 ui_print "***********************************************"
 
@@ -43,8 +43,8 @@ SDK="$(getprop ro.build.version.sdk)"
 REL="$(getprop ro.build.version.release)"
 ui_print "- Android version: ${REL:-?} (SDK ${SDK:-?})"
 if [ -n "$SDK" ] && [ "$SDK" -lt 36 ] 2>/dev/null; then
-  ui_print "! NOTE: Verified live on Android 17 (LineageOS 24.0, M2103K19I)."
-  ui_print "! Android 13-16 are experimental — auto-patching libgui.so now."
+  ui_print "! NOTE: Verified live on A17 (LOS 24.0), A14 (LOS 21.0), and A13 (ArrowOS 13.1)."
+  ui_print "! Android 15-16 and other ROMs are experimental — auto-patching libgui.so now."
 fi
 
 # Sanity check: the actual 48MP sensor/ISP HAL lives in /vendor
@@ -145,6 +145,29 @@ if [ ! -f /system/lib64/libxml2.so ] && [ ! -f /system_ext/lib64/libxml2.so ]; t
   ui_print "! libcamera_mianode_jni.xiaomi.so requires libxml2.so."
 fi
 
+# On ROMs whose vendor_file_contexts omits /vendor/lib64/libsdk_sr.so (e.g.
+# ArrowOS 13.1), it falls back to vendor_file instead of same_process_hal_file,
+# causing dlopen("libmialgoengine.so") to fail on launch. Append the narrowest
+# needed rules only when that mislabel is actually present on the target ROM.
+if [ -f /vendor/lib64/libsdk_sr.so ]; then
+  SDK_CTX="$(ls -Z /vendor/lib64/libsdk_sr.so 2>/dev/null)"
+  case "$SDK_CTX" in
+    *:vendor_file:*)
+      if ! grep -q '^allow platform_app vendor_file file ' "$MODPATH/sepolicy.rule"; then
+        cat >> "$MODPATH/sepolicy.rule" <<'EOF'
+
+# ── Conditional fallback (appended at install time) ────────────────────────
+# /vendor/lib64/libsdk_sr.so was labeled vendor_file instead of
+# same_process_hal_file on this ROM.
+allow platform_app vendor_file file { read open getattr map execute }
+allow priv_app vendor_file file { read open getattr map execute }
+EOF
+        ui_print "- Detected mislabeled vendor libsdk_sr.so (vendor_file); added SELinux fallback."
+      fi
+      ;;
+  esac
+fi
+
 # Permissions & SELinux file contexts
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm_recursive "$MODPATH/system/system_ext" 0 0 0755 0644 u:object_r:system_file:s0
@@ -156,5 +179,7 @@ set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
 ui_print "- Done! Reboot to activate MIUI 14 Camera."
+ui_print "- TIP: If Magisk prints 'Unable to find preinit dir', wait ~1 min"
+ui_print "  after boot and toggle/re-enable the module once so sepolicy.rule loads."
 ui_print "- NOTE: On ROMs with non-testkey platform signing, check"
 ui_print "  logcat for AVC denials if opening 48MP/Portrait fails."

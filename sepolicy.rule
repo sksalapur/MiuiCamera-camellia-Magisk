@@ -1,11 +1,70 @@
 # Expanded raw SELinux rules for Magisk / KernelSU / APatch.
-# Covers both priv_app (when target ROM uses a private signing key so
-# MiuiCamera does not match seinfo=platform) and platform_app_36 (when
-# target ROM uses AOSP testkeys but lacks our seapp_contexts override).
+# Covers cameraserver (48MP full-res stream bypass on Android 13/14+),
+# platform_app (Android 13-15 platform-key ROMs, e.g. ArrowOS 13.1),
+# priv_app (when target ROM uses a private signing key so MiuiCamera does
+# not match seinfo=platform), platform_app_36 (AOSP testkey Android 16/17),
+# and priv_app_36 (non-testkey Android 16/17, e.g. LineageOS 24.0).
 # Unknown types on a given ROM are ignored by magiskpolicy/ksud.
+
+# ── cameraserver (Android 13/14+ 48MP full-res stream bypass) ──────────────
+# Allows SessionConfigurationUtils::roundBufferDimensionNearest() to read
+# persist.vendor.camera.privapp.list so 8000x6000 is not clamped to 1920x1440
+# (preventing green 48MP output on LineageOS 21.0 and ArrowOS 13.1).
+allow cameraserver vendor_camera_prop file { read open getattr map }
 
 # ── mtk_hal_camera benign /proc/stat probe ─────────────────────────────────
 allow mtk_hal_camera proc_stat file { read open getattr }
+
+# ── platform_app (Android 13-15 platform-key ROMs, e.g. ArrowOS 13.1) ──────
+allow platform_app mtk_hal_camera binder { call transfer }
+allow platform_app mtk_hal_camera fd use
+allow mtk_hal_camera platform_app binder { call transfer }
+allow mtk_hal_camera platform_app fd use
+
+allow platform_app mtk_hal_bgs_hwservice hwservice_manager find
+allow platform_app hal_mtk_bgs_hwservice hwservice_manager find
+allow platform_app hal_camera_service service_manager find
+allow platform_app hal_mtk_bgs_server binder { call transfer }
+allow platform_app hal_mtk_bgs_server fd use
+allow hal_mtk_bgs_server platform_app binder { call transfer }
+allow hal_mtk_bgs_server platform_app fd use
+
+allow platform_app mtk_hal_pq_hwservice hwservice_manager find
+allow platform_app mtk_hal_pq_service service_manager find
+allow platform_app hal_mtk_pq_server binder { call transfer }
+allow platform_app hal_mtk_pq_server fd use
+allow hal_mtk_pq_server platform_app binder { call transfer }
+allow hal_mtk_pq_server platform_app fd use
+allow platform_app mtk_hal_pq binder { call transfer }
+allow mtk_hal_pq platform_app binder { call transfer }
+
+allow platform_app hal_allocator_hwservice hwservice_manager find
+allow platform_app hal_graphics_allocator_hwservice hwservice_manager find
+allow platform_app hal_allocator_server binder { call transfer }
+allow platform_app hal_allocator_server fd use
+allow hal_allocator_server platform_app binder { call transfer }
+allow hal_allocator_server platform_app fd use
+allow mtk_hal_mms platform_app fd use
+
+allow platform_app mtk_advcamserver_service service_manager find
+allow platform_app camerapostalgo_service service_manager find
+allow platform_app mtk_hal_pplagent_hwservice hwservice_manager find
+allow camerapostalgo platform_app binder { call transfer }
+allow platform_app camerapostalgo binder { call transfer }
+allow platform_app mtk_hal_neuralnetworks binder { call transfer }
+allow platform_app ppl_agent binder call
+
+allow platform_app proc_cl_cam_status file { read open getattr }
+allow platform_app proc_mtk_jpeg file { read write open getattr ioctl }
+allow platform_app sw_sync_device chr_file { read write open getattr ioctl }
+allow platform_app vcodec_file dir { create read write open getattr search add_name remove_name rmdir }
+allow platform_app vcodec_file file { create read write open getattr unlink rename lock }
+allow platform_app debugfs_ion dir search
+allow platform_app vendor_camera_prop file { read open getattr map }
+allow platform_app vendor_mtk_cam_security_prop file { read open getattr map }
+allow platform_app system_mtk_acs_version_prop file { read open getattr map }
+allow platform_app system_mtk_ctl_campostalgo_prop property_service set
+allow platform_app system_mtk_ctl_campostalgo_prop file { read open getattr map }
 
 # ── priv_app (mismatched release key fallback) ─────────────────────────────
 allow priv_app mtk_hal_camera binder { call transfer }

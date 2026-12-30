@@ -9,7 +9,7 @@ bin/
 
 # Packaged release archives & checksums
 *.zip
-SHA256SUMS.txt
+SHA256SUMS*.txt
 
 # Temp / editor artifacts
 *.log
