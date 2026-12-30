@@ -4,7 +4,7 @@ SKIPUNZIP=0
 
 ui_print "***********************************************"
 ui_print "  MIUI 14 Camera for camellia / camellian      "
-ui_print "  v1.0 (auto vtable + RefBase patch)           "
+ui_print "  v1.0.1-port (auto vtable + RefBase patch)    "
 ui_print "  by @sksalapur                                "
 ui_print "***********************************************"
 
@@ -12,18 +12,32 @@ if [ "$ARCH" != "arm64" ]; then
   abort "! Unsupported architecture: $ARCH (arm64 required)"
 fi
 
-# Detect device codename across standard properties
-DEV="$(getprop ro.product.device)"
-[ -z "$DEV" ] && DEV="$(getprop ro.build.product)"
-[ -z "$DEV" ] && DEV="$(getprop ro.product.vendor.device)"
-case "$DEV" in
-  camellia|camellian|camelliain|camelliagl|camelliacn|camelliap|camellianp)
-    ui_print "- Device detected: $DEV"
-    ;;
-  *)
-    abort "! Unsupported device: '${DEV:-unknown}' (only camellia family supported)"
-    ;;
-esac
+# Detect device codename across vendor/odm/bootimage/system props so port ROMs
+# (which override ro.product.device to a donor phone like OP64D7L1) and spoofed
+# setups still pass when /vendor belongs to the camellia family.
+DEV=""
+CHECKED=""
+for prop in \
+  ro.product.vendor.device \
+  ro.product.odm.device \
+  ro.product.bootimage.device \
+  ro.product.device \
+  ro.build.product; do
+  val="$(getprop "$prop")"
+  [ -n "$val" ] && CHECKED="${CHECKED}${prop}=${val} "
+  case "$val" in
+    camellia|camellian|camelliain|camelliagl|camelliacn|camelliap|camellianp)
+      DEV="$val"
+      ui_print "- Device detected: $DEV (via $prop)"
+      break
+      ;;
+  esac
+done
+if [ -z "$DEV" ]; then
+  PLAT="$(getprop ro.board.platform)"
+  [ -n "$PLAT" ] && CHECKED="${CHECKED}ro.board.platform=${PLAT}"
+  abort "! Unsupported device (${CHECKED:-no device props found}) — only camellia family supported"
+fi
 
 SDK="$(getprop ro.build.version.sdk)"
 REL="$(getprop ro.build.version.release)"

@@ -1,6 +1,6 @@
 id=camellia_miuicamera
 name=MIUI 14 Camera for Camellia (Magisk / KernelSU / APatch)
-version=v1.0
-versionCode=6
+version=v1.0.1-port
+versionCode=7
 author=sksalapur
-description=Stock MIUI 14 Camera (V14.0.6.0.TKSINXM — 48MP, Portrait, Macro, 10x zoom fix, 120fps HSR slow-mo) for Xiaomi camellia/camellian with auto libgui Surface::connect vtable patcher, conditional vendor libutils RefBase stall fix, and dynamic StreamConfigurationMap compat. Verified live on Android 17 (LineageOS 24.0 + Magisk 31.1, M2103K19I); other ROMs/Android 13-16/KernelSU/APatch are experimental.
+description=Experimental port-ROM / spoof-tolerant build of MIUI 14 Camera (V14.0.6.0.TKSINXM) for Xiaomi camellia/camellian. Checks vendor/odm/bootimage/system device props so port ROMs overriding ro.product.device still install when /vendor is camellia. Tested only on M2103K19I LineageOS 24.0 + Magisk 31.1; port ROMs are untested.
