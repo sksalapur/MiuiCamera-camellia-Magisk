@@ -12,6 +12,20 @@ if [ "$ARCH" != "arm64" ]; then
   abort "! Unsupported architecture: $ARCH (arm64 required)"
 fi
 
+# KernelSU / APatch metamodule check (warn only — never abort or auto-bundle,
+# since users choose their own metamodule and Magisk/older forks mount natively).
+if { [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; } && [ ! -e /data/adb/metamodule ]; then
+  ui_print "***********************************************"
+  ui_print "! WARNING: No mount metamodule detected!"
+  ui_print "! /data/adb/metamodule does not exist."
+  ui_print "! On modern KernelSU / BakaSU / APatch, this"
+  ui_print "! module WILL NOT mount /system_ext or /product"
+  ui_print "! without a metamodule (e.g. Hybrid Mount or"
+  ui_print "! meta-overlayfs). Install one first, reboot,"
+  ui_print "! then re-flash this module."
+  ui_print "***********************************************"
+fi
+
 # Detect device codename across vendor/odm/bootimage/system props so port ROMs
 # (which override ro.product.device to a donor phone like OP64D7L1) and spoofed
 # setups still pass when /vendor belongs to the camellia family.
@@ -33,6 +47,27 @@ for prop in \
       ;;
   esac
 done
+# Port ROMs like ColorOS 17 override ALL runtime ro.product.*.device props
+# via my_manifest/build.prop while /vendor/build.prop retains camellia.
+if [ -z "$DEV" ] && [ -r /vendor/build.prop ]; then
+  VDEV="$(grep -m1 '^ro\.product\.vendor\.device=' /vendor/build.prop | cut -d= -f2 | tr -d '\r')"
+  VFPR="$(grep -m1 '^ro\.vendor\.build\.fingerprint=' /vendor/build.prop | cut -d= -f2 | tr -d '\r')"
+  [ -n "$VDEV" ] && CHECKED="${CHECKED}vendor.prop.device=${VDEV} "
+  case "$VDEV" in
+    camellia|camellian|camelliain|camelliagl|camelliacn|camelliap|camellianp)
+      DEV="$VDEV"
+      ui_print "- Device detected: $DEV (via /vendor/build.prop)"
+      ;;
+    *)
+      case "$VFPR" in
+        */camellia/*|*/camellian/*|*/camelliain/*|*:camellia/*)
+          DEV="camellia"
+          ui_print "- Device detected: $DEV (via /vendor/build.prop fingerprint)"
+          ;;
+      esac
+      ;;
+  esac
+fi
 if [ -z "$DEV" ]; then
   PLAT="$(getprop ro.board.platform)"
   [ -n "$PLAT" ] && CHECKED="${CHECKED}ro.board.platform=${PLAT}"
@@ -60,11 +95,15 @@ if [ ! -e /vendor/lib64/vendor.mediatek.hardware.camera.isphal@1.0.so ] && \
   ui_print "! 48MP / MIUI ISP features require a MIUI 14-compatible /vendor HAL."
 fi
 
-# Warn if MiuiCamera is already baked into the ROM (ignore our own active module)
+# Replace any pre-existing MiuiCamera cleanly (e.g. port ROMs like ColorOS 17
+# that bundle a mismatched Leica MiuiCamera APK missing mianode/ispinterface).
 if [ ! -f /data/adb/modules/camellia_miuicamera/system/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] && \
+   [ ! -f /data/adb/modules/camellia_miuicamera/system_ext/priv-app/MiuiCamera/MiuiCamera.apk ] && \
    { [ -d /system_ext/priv-app/MiuiCamera ] || [ -d /product/priv-app/MiuiCamera ]; }; then
-  ui_print "! WARNING: MiuiCamera already exists in ROM partitions."
-  ui_print "! VoltageOS / Infinity X already include this natively."
+  ui_print "! NOTE: Existing MiuiCamera detected in ROM partitions."
+  ui_print "! Replacing /system_ext/priv-app/MiuiCamera (VoltageOS / Infinity X already ship stock)."
+  [ -d /system_ext/priv-app/MiuiCamera ] && REPLACE="/system/system_ext/priv-app/MiuiCamera"
+  rm -f /data/system/package_cache/*/*MiuiCamera* 2>/dev/null || true
 fi
 
 # Auto-patch the 3 Xiaomi JNI libraries for this ROM's exact /system/lib64/libgui.so
@@ -166,6 +205,25 @@ EOF
       fi
       ;;
   esac
+fi
+
+# On ROMs where vendor.camera.sensesr.bypass is missing from vendor_property_contexts
+# (e.g. ColorOS 17), it defaults to vendor_default_prop, silently preventing
+# libsdk_sr.so from reading bypass=1 and causing uncaught 8BclError SIGABRT on 10x zoom.
+if [ -f /vendor/etc/selinux/vendor_property_contexts ] && \
+   ! grep -qE '^vendor\.camera(\.sensesr|\.\*|[[:space:]])' /vendor/etc/selinux/vendor_property_contexts; then
+  if ! grep -q '^allow priv_app_36 vendor_default_prop file ' "$MODPATH/sepolicy.rule"; then
+    cat >> "$MODPATH/sepolicy.rule" <<'EOF'
+
+# ── Conditional fallback (appended at install time) ────────────────────────
+# vendor.camera.sensesr.bypass falls back to vendor_default_prop on this ROM.
+allow priv_app vendor_default_prop file { read open getattr map }
+allow priv_app_36 vendor_default_prop file { read open getattr map }
+allow platform_app vendor_default_prop file { read open getattr map }
+allow platform_app_36 vendor_default_prop file { read open getattr map }
+EOF
+    ui_print "- Added vendor_default_prop read fallback for sensesr.bypass=1."
+  fi
 fi
 
 # Permissions & SELinux file contexts

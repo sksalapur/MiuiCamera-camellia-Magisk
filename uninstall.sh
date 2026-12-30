@@ -1,4 +1,8 @@
 #!/system/bin/sh
+# Clear stale PackageManager cache entry so reverting to a stock/baked-in APK
+# re-parses cleanly on the next boot.
+rm -f /data/system/package_cache/*/*MiuiCamera* 2>/dev/null || true
+
 # Remove com.android.camera from persist.vendor.camera.privapp.list on uninstall.
 
 PKG="com.android.camera"
